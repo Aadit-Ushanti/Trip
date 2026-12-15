@@ -1,0 +1,161 @@
+<!doctype html>
+<!--tripkit-shell-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#12233F">
+<meta name="color-scheme" content="only light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Trip Kit">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>Trip Kit</title>
+<style>
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;color-scheme:only light}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:flex;background:#12233F;color:#fff;font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+main{margin:auto;width:100%;max-width:26rem;padding:calc(28px + env(safe-area-inset-top,0px)) 24px calc(28px + env(safe-area-inset-bottom,0px));text-align:center}
+svg{width:64px;height:96px;stroke:#fff;stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 14px rgba(231,100,60,.7))}
+h1{margin:18px 0 6px;font-size:28px;line-height:1.15;font-weight:700;letter-spacing:.01em}
+#msg{margin:0;min-height:3em;color:#BCC8DE}
+form{margin-top:8px;text-align:left}
+label{display:block;font-size:14px;color:#BCC8DE}
+input{width:100%;margin-top:4px;padding:13px 12px;border:1.5px solid #3A517C;border-radius:12px;background:#0B172D;color:#fff;font:600 18px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;text-align:center;-webkit-appearance:none;appearance:none}
+input:focus{outline:0;border-color:#E7A321}
+button{width:100%;margin-top:12px;padding:13px 16px;border:0;border-radius:99px;background:#E7A321;color:#12233F;font:inherit;font-weight:700;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#err{min-height:1.5em;margin:8px 0 0;color:#FFC9BD;font-size:15px;text-align:center}
+#bar{height:6px;margin:14px auto 0;max-width:16rem;border-radius:99px;background:#2B426C;overflow:hidden}
+#fill{display:block;height:100%;width:0;background:#E7A321;transition:width .2s}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<svg viewBox="0 0 32 48" aria-hidden="true"><path d="M16 0v5" fill="none"/><rect x="11" y="5" width="10" height="3" rx="1" fill="#E7A321"/><ellipse cx="16" cy="21" rx="12.5" ry="13" fill="#D93D23"/><path d="M16 8v26M10 9.5c-3 7-3 16 0 23M22 9.5c3 7 3 16 0 23" fill="none" opacity=".6"/><rect x="12" y="34" width="8" height="3" rx="1" fill="#E7A321"/><path d="M16 37v10M13 41v5M19 41v5" fill="none"/></svg>
+<h1>Trip Kit</h1>
+<p id="msg" role="status">Opening&hellip;</p>
+<div id="bar" hidden><i id="fill"></i></div>
+<form id="f" hidden autocomplete="off">
+<label for="code">Trip code</label>
+<input id="code" type="text" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" maxlength="40">
+<button type="submit">Open the kit</button>
+<p id="err" role="alert"></p>
+</form>
+<button id="retry" type="button" hidden>Try again</button>
+<noscript><p>This kit needs JavaScript. Switch it on in your browser settings.</p></noscript>
+</main>
+<script>
+(function () {
+  'use strict';
+  var BIN = 'kit-fe5984b06d71.bin', BUILD = 'fe5984b06d71', CACHE = 'tripkit-v1', KEY = 'tripkit.code', ITER = 200000;
+  function $(id) { return document.getElementById(id); }
+  var msg = $('msg'), form = $('f'), input = $('code'), err = $('err'), bar = $('bar'), fill = $('fill'), retry = $('retry');
+  var iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.TRIPKIT_BIP = e; });
+  /* iPhone keeps the page address, code included, when it is added to the home screen; a manifest would drop it */
+  if (!iOS) { var l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l); }
+  if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {} }
+
+  function norm(s) { return String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1'); }
+  function pretty(c) { return c.replace(/(.{5})(?=.)/g, '$1-'); }
+  function stored(v) { try { if (v === undefined) return localStorage.getItem(KEY); localStorage.setItem(KEY, v); } catch (e) {} return null; }
+  function show(t) { msg.textContent = t; }
+  function ask(e) { show('Enter the trip code to open this kit.'); form.hidden = false; retry.hidden = true; bar.hidden = true; err.textContent = e || ''; }
+  function fail(t) { show(t); form.hidden = true; retry.hidden = false; bar.hidden = true; }
+  function isKit(k) { return /kit-[0-9a-f]+\.bin$/.test(k.url); }
+
+  var pending = null;
+  function getBin() {
+    if (pending) return pending;
+    var open = window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null);
+    pending = open.then(function (c) {
+      return (c ? c.match(BIN) : Promise.resolve(null)).then(function (hit) {
+        if (hit) return hit.arrayBuffer().then(function (b) { return { buf: b, cached: true, cache: c }; });
+        return fetch(BIN, { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) throw new Error('http');
+          var total = +r.headers.get('content-length') || 0;
+          if (!r.body || !r.body.getReader) return r.arrayBuffer();
+          var rd = r.body.getReader(), parts = [], got = 0;
+          return (function pump() {
+            return rd.read().then(function (x) {
+              if (x.done) { var out = new Uint8Array(got), o = 0; parts.forEach(function (p) { out.set(p, o); o += p.length; }); return out.buffer; }
+              parts.push(x.value); got += x.value.length;
+              if (total && form.hidden) { var pc = Math.min(100, Math.round(100 * got / total)); bar.hidden = false; fill.style.width = pc + '%'; show('Saving the kit on this phone: ' + pc + '%'); }
+              return pump();
+            });
+          })();
+        }).then(function (b) { return { buf: b, cached: false, cache: c }; }, function (e) {
+          /* no connection: use whichever copy this phone saved before */
+          if (!c) throw e;
+          return c.keys().then(function (ks) {
+            var old = ks.filter(isKit); if (!old.length) throw e;
+            return c.match(old[old.length - 1]).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return { buf: b, cached: true, cache: c, old: true }; });
+          });
+        });
+      });
+    });
+    pending.catch(function () { pending = null; });
+    return pending;
+  }
+
+  function decrypt(code, buf) {
+    var u = new Uint8Array(buf);
+    if (u.length < 64 || u[0] !== 84 || u[1] !== 75 || u[2] !== 49 || u[3] !== 0) return Promise.reject(new Error('file'));
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey'])
+      .then(function (k) { return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: u.slice(4, 20), iterations: ITER, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['decrypt']); })
+      .then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(20, 32) }, k, u.slice(32)); });
+  }
+
+  function run(code, info, plain) {
+    stored(code);
+    var keep = Promise.resolve(!!info.cache);
+    if (info.cache && !info.cached) {
+      keep = info.cache.put(BIN, new Response(info.buf, { headers: { 'content-type': 'application/octet-stream' } }))
+        .then(function () { return info.cache.keys(); })
+        .then(function (ks) { return Promise.all(ks.filter(function (k) { return isKit(k) && k.url.indexOf(BIN) < 0; }).map(function (k) { return info.cache.delete(k); })); })
+        .then(function () { return true; }, function () { return false; });
+    }
+    keep.then(function (saved) {
+      window.TRIPKIT = { code: pretty(code), build: BUILD, saved: saved, fresh: !info.cached, old: !!info.old };
+      var html = new TextDecoder().decode(plain);
+      document.open(); document.write(html); document.close();
+    });
+  }
+
+  function attempt(code) {
+    err.textContent = ''; show('Opening…');
+    getBin().then(function (info) {
+      bar.hidden = true; show('Unlocking…');
+      decrypt(code, info.buf).then(function (plain) { run(code, info, plain); }, function (e) {
+        if (e && e.message === 'file') { if (info.cache) info.cache.delete(BIN); pending = null; fail('The saved copy is damaged. Connect to the internet and try again.'); }
+        else ask('That code does not open this kit. Check it and try again.');
+      });
+    }, function () { fail('This phone has not saved the kit yet. Connect to the internet and try again.'); });
+  }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault(); var c = norm(input.value);
+    if (c.length < 20) { err.textContent = 'The code has 20 letters and numbers. Paste or type all of it.'; return; }
+    form.hidden = true; attempt(c);
+  });
+  retry.addEventListener('click', function () { retry.hidden = true; start(); });
+
+  function start() {
+    if (!window.crypto || !crypto.subtle || !window.TextDecoder) { fail('This browser cannot open the kit. Use Safari or Chrome.'); retry.hidden = true; return; }
+    var c = ''; try { c = norm(decodeURIComponent(location.hash.slice(1))); } catch (e) {}
+    if (c.length < 20) c = norm(stored());
+    getBin().catch(function () {});                 /* start saving straight away, even while the code is being typed */
+    if (c.length >= 20) attempt(c); else ask('');
+  }
+  start();
+})();
+</script>
+</body>
+</html>
