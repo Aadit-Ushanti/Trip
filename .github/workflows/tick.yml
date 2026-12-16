@@ -1,0 +1,39 @@
+# A timer for the reminder job that does not depend on GitHub's own schedule, which can run hours late on a new repository.
+# The "timer" environment holds this job for a few minutes without using a machine; then it starts the reminder job,
+# and that job asks for the next tick. With no wait set on the environment it starts nothing, so it cannot run in a tight loop.
+# This file lives at .github/workflows/tick.yml.
+name: Tick
+
+on:
+  workflow_dispatch:
+    inputs:
+      sent:
+        description: When this tick was asked for, in seconds
+        required: false
+        default: "0"
+
+permissions:
+  actions: write
+
+concurrency:
+  group: tick
+  cancel-in-progress: false
+
+jobs:
+  wait:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment: timer
+    steps:
+      - name: Start the job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SENT: ${{ inputs.sent }}
+        run: |
+          case "$SENT" in ''|*[!0-9]*) SENT=0 ;; esac
+          waited=$(( $(date +%s) - SENT ))
+          if [ "$SENT" != "0" ] && [ "$waited" -lt 180 ]; then
+            echo "the timer environment has no wait set: nothing started"
+            exit 0
+          fi
+          gh workflow run kit.yml --repo "$GITHUB_REPOSITORY" --ref main
