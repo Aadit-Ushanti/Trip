@@ -30,6 +30,7 @@ input:focus{outline:0;border-color:#E7A321}
 button{width:100%;margin-top:12px;padding:13px 16px;border:0;border-radius:99px;background:#E7A321;color:#12233F;font:inherit;font-weight:700;cursor:pointer}
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #err{min-height:1.5em;margin:8px 0 0;color:#FFC9BD;font-size:15px;text-align:center}
+#calnote{margin:14px 0 0;color:#BCC8DE;font-size:15px}
 #bar{height:6px;margin:14px auto 0;max-width:16rem;border-radius:99px;background:#2B426C;overflow:hidden}
 #fill{display:block;height:100%;width:0;background:#E7A321;transition:width .2s}
 [hidden]{display:none!important}
@@ -49,12 +50,14 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <p id="err" role="alert"></p>
 </form>
 <button id="retry" type="button" hidden>Try again</button>
+<button id="cal" type="button" hidden>Add to Calendar</button>
+<p id="calnote" hidden>Calendar opens with your trip: tap Add All. Then go back to Trip Kit.</p>
 <noscript><p>This kit needs JavaScript. Switch it on in your browser settings.</p></noscript>
 </main>
 <script>
 (function () {
   'use strict';
-  var BIN = 'kit-263677e279c0.bin', BUILD = '263677e279c0', CACHE = 'tripkit-v1', KEY = 'tripkit.code', ITER = 200000;
+  var BIN = 'kit-4626ee409452.bin', BUILD = '4626ee409452', CACHE = 'tripkit-v1', KEY = 'tripkit.code', ITER = 200000;
   function $(id) { return document.getElementById(id); }
   var msg = $('msg'), form = $('f'), input = $('code'), err = $('err'), bar = $('bar'), fill = $('fill'), retry = $('retry');
   var iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -147,9 +150,34 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   });
   retry.addEventListener('click', function () { retry.hidden = true; start(); });
 
+  /* The installed app on an iPhone cannot give a file to the phone's calendar, but Safari can. The app opens this page in Safari with the
+     calendar file in the part of the address that browsers never send anywhere. This page takes it out of the address and hands it over. */
+  function calMode(data) {
+    var text = '';
+    try { text = decodeURIComponent(escape(atob(data.replace(/-/g, '+').replace(/_/g, '/')))); } catch (e) {}
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    if (text.indexOf('BEGIN:VCALENDAR') !== 0 || text.length > 300000) return false;
+    var b = $('cal'), note = $('calnote');
+    show('Your trip is ready for your calendar.'); form.hidden = true; bar.hidden = true; retry.hidden = true; b.hidden = false; note.hidden = false;
+    function drop() { if (window.caches) caches.open(CACHE).then(function (k) { return k['delete']('Trip.ics'); }).catch(function () {}); }
+    function plain() { location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(text); }
+    function hand(tries) {
+      if (!window.caches || !navigator.serviceWorker) return plain();
+      fetch('cal-ok', { cache: 'no-store' }).then(function (r) { if (r.status !== 204) throw new Error('old'); return caches.open(CACHE); })
+        .then(function (k) { return k.put('Trip.ics', new Response(text, { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' } })); })
+        .then(function () { location.href = 'Trip.ics'; setTimeout(drop, 180000); }, function () { if (tries > 0) setTimeout(function () { hand(tries - 1); }, 700); else plain(); });
+    }
+    b.addEventListener('click', function () { hand(4); });
+    window.addEventListener('pagehide', drop);
+    return true;
+  }
+
   function start() {
     if (!window.crypto || !crypto.subtle || !window.TextDecoder) { fail('This browser cannot open the kit. Use Safari or Chrome.'); retry.hidden = true; return; }
-    var c = ''; try { c = norm(decodeURIComponent(location.hash.slice(1))); } catch (e) {}
+    var c = '', h = location.hash.slice(1);
+    if (h.indexOf('cal=') === 0 && calMode(h.slice(4))) return;                               /* #cal=… is a calendar file from the installed app */
+    if (window.caches) caches.open(CACHE).then(function (k) { return k['delete']('Trip.ics'); }).catch(function () {});
+    if (h.indexOf('go-') !== 0 && h.indexOf('cal=') !== 0) { try { c = norm(decodeURIComponent(h)); } catch (e) {} }      /* #go-… is where a notification leads, not a code */
     if (c.length < 20) c = norm(stored());
     getBin().catch(function () {});                 /* start saving straight away, even while the code is being typed */
     if (c.length >= 20) attempt(c); else ask('');
