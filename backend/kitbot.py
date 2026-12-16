@@ -270,12 +270,21 @@ def read_secrets(raw):
         text = text.replace(curly, '"')
     a, b = text.find("{"), text.rfind("}")
     if a < 0 or b <= a:
-        return None, "no { ... } in it (%d characters; the line in the file has about 315)" % len(raw.strip())
+        word = "".join(ch for ch in text if ch.isalnum())    # the same settings written as one long word of digits and the letters a to f, which is easier to copy on a phone
+        if len(word) >= 64 and all(ch in "0123456789abcdefABCDEF" for ch in word):
+            try:
+                inner = bytes.fromhex(word).decode("utf-8")
+            except Exception:
+                inner = ""
+            if inner.startswith("{") and inner.endswith("}"):
+                return read_secrets(inner)
+            return None, "the long word is cut short or altered (%d characters; it has 630)" % len(word)
+        return None, "it is not the long word from the file (%d characters; the word has 630)" % len(raw.strip())
     body = "".join(text[a:b + 1].split())                    # none of the values contains a space, so every space or line break is an accident
     try:
         got = json.loads(body)
     except Exception:
-        return None, "the text between { and } is not complete (%d characters; the line in the file has about 315)" % len(body)
+        return None, "the settings in it are not complete (%d characters)" % len(body)
     if not isinstance(got, dict):
         return None, "not the line from the file"
     missing = [name for name in NEEDED if not isinstance(got.get(name), str) or not got.get(name)]
