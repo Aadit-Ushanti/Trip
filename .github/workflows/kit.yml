@@ -95,8 +95,21 @@ jobs:
           echo "could not save this run"
           exit 1
 
+      # GitHub's own schedule can run hours late. This keeps exactly one Tick waiting; when its wait ends it starts this job again.
+      - name: Timer
+        if: ${{ !cancelled() && steps.run.outputs.over != '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          alive=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow tick.yml --limit 30 --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null || echo 1)
+          if [ "$alive" = "0" ]; then
+            gh workflow run tick.yml --repo "$GITHUB_REPOSITORY" --ref main -f sent="$(date +%s)" || true
+          fi
+
       - name: Finished
         if: steps.run.outputs.over == '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow disable kit.yml --repo "$GITHUB_REPOSITORY"
+        run: |
+          gh workflow disable tick.yml --repo "$GITHUB_REPOSITORY" || true
+          gh workflow disable kit.yml --repo "$GITHUB_REPOSITORY"
