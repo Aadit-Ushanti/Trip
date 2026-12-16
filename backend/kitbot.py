@@ -259,18 +259,46 @@ def run(store, secrets, flight_key="", now=None, post=None, fetch=None, sleep=ti
     return stats
 
 
+NEEDED = ("svc", "vapid_private", "vapid_public", "vapid_subject")
+
+
+def read_secrets(raw):
+    """The settings from the text of the secret, forgiving what a phone's keyboard or a careless paste does to it: text around the
+    braces, curly quotes, line breaks. Returns (settings, None) or (None, why): why names lengths and field names only, never a value."""
+    text = raw.replace("\ufeff", "")
+    for curly in "\u201c\u201d\u201e\u201f\u2033\u00ab\u00bb":
+        text = text.replace(curly, '"')
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b <= a:
+        return None, "no { ... } in it (%d characters; the line in the file has about 315)" % len(raw.strip())
+    body = "".join(text[a:b + 1].split())                    # none of the values contains a space, so every space or line break is an accident
+    try:
+        got = json.loads(body)
+    except Exception:
+        return None, "the text between { and } is not complete (%d characters; the line in the file has about 315)" % len(body)
+    if not isinstance(got, dict):
+        return None, "not the line from the file"
+    missing = [name for name in NEEDED if not isinstance(got.get(name), str) or not got.get(name)]
+    if missing:
+        return None, "these parts are missing: " + ", ".join(missing)
+    try:
+        vault.key_from(got["svc"])
+        if len(push.b64d(got["vapid_private"])) != 32 or len(push.b64d(got["vapid_public"])) != 65:
+            raise ValueError("keys")
+    except Exception:
+        return None, "a key in it is cut short or altered"
+    return got, None
+
+
 def main(argv):
     store = argv[1] if len(argv) > 1 else "store"
-    if not (os.environ.get("KIT_SECRETS") or "").strip():
+    raw = os.environ.get("KIT_SECRETS") or ""
+    if not raw.strip():
         print("waiting for its settings")                    # not a failure: the secret has not been added yet
         return 0
-    try:
-        secrets = json.loads(os.environ.get("KIT_SECRETS") or "")
-        for name in ("svc", "vapid_private", "vapid_public", "vapid_subject"):
-            if not isinstance(secrets[name], str) or not secrets[name]:
-                raise ValueError(name)
-    except Exception:
-        print("the secret KIT_SECRETS is missing or incomplete")
+    secrets, why = read_secrets(raw)
+    if secrets is None:
+        print("the secret KIT_SECRETS is not usable: " + why)
         return 1
     try:
         stats = run(store, secrets, os.environ.get("FLIGHT_API_KEY") or "")

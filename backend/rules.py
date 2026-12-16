@@ -96,7 +96,8 @@ def items(trip, w, have=None, times=None):
         if r.get("webOpen"):
             x = (r.get("webClose") or {}).get(side)
             add({"id": f["id"] + ".web", "at": dep - r["webOpen"] * 60000, "z": zd, "kind": "web", "title": "Online check-in opens for " + f["no"],
-                 "detail": ("Booking " + pnr + ". " if pnr else "") + ("Closes %d minutes before take-off." % x if x else "On the airline’s website or app."), "go": tk})
+                 "detail": ("Booking " + pnr + ". " if pnr else "") + ("Closes %d minutes before take-off." % x if x else "On the airline’s website or app.")
+                           + (" " + f["webNote"] if f.get("webNote") else ""), "go": tk})
         if (r.get("deskOpen") or {}).get(side):
             x = (r.get("deskClose") or {}).get(side)
             add({"id": f["id"] + ".desk", "at": dep - r["deskOpen"][side] * 60000, "z": zd, "kind": "desk", "title": "Be at " + port_at(f["from"]) + " for " + f["no"],
