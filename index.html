@@ -29,15 +29,18 @@ input{width:100%;margin-top:4px;padding:13px 12px;border:1.5px solid #3A517C;bor
 input:focus{outline:0;border-color:#E7A321}
 button{width:100%;margin-top:12px;padding:13px 16px;border:0;border-radius:99px;background:#E7A321;color:#12233F;font:inherit;font-weight:700;cursor:pointer}
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
-#err,#uerr,#serr{min-height:1.5em;margin:8px 0 0;color:#FFC9BD;font-size:15px;text-align:center}
-#u label,#s label{margin-top:12px}
+#err,#uerr,#serr,#jerr{min-height:1.5em;margin:8px 0 0;color:#FFC9BD;font-size:15px;text-align:center}
+#u label,#s label,#j label{margin-top:12px}
+#j{margin-top:8px;text-align:left}
+#jnum{color:#fff;font-size:16px;font-weight:600;text-align:center}
+textarea{display:block;width:100%;margin-top:12px;padding:10px 12px;border:1.5px solid #3A517C;border-radius:12px;background:#0B172D;color:#BCC8DE;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:none;overflow-wrap:anywhere;-webkit-appearance:none;appearance:none}
 input.pw{font:600 18px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;letter-spacing:.01em;text-align:left}
 label.show{display:flex;align-items:center;gap:9px;font-size:15px}
 label.show input{flex:none;width:20px;height:20px;margin:0;padding:0;border-radius:5px;-webkit-appearance:auto;appearance:auto;accent-color:#E7A321}
 .hint{margin:10px 0 0;color:#BCC8DE;font-size:14px;line-height:1.4}
 button.alt{background:#2B426C;color:#fff}
 button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-weight:600;text-decoration:underline;text-underline-offset:3px}
-#b,#g{margin-top:8px}
+#b,#g,#h{margin-top:8px}
 #calnote{margin:14px 0 0;color:#BCC8DE;font-size:15px}
 #bar{height:6px;margin:14px auto 0;max-width:16rem;border-radius:99px;background:#2B426C;overflow:hidden}
 #fill{display:block;height:100%;width:0;background:#E7A321;transition:width .2s}
@@ -84,6 +87,18 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
 <button id="gyes" type="button">Start over on this phone</button>
 <button id="gno" type="button" class="link">Back</button>
 </div>
+<div id="j" hidden>
+<label for="jname">Your first name</label>
+<input id="jname" class="pw" type="text" autocomplete="given-name" autocapitalize="words" autocorrect="off" spellcheck="false" maxlength="24">
+<button id="jsend" type="button">Send my request</button>
+<p class="hint" id="jnum"></p>
+<textarea id="jtext" rows="6" readonly hidden aria-label="Your request"></textarea>
+<button id="jcheck" type="button" class="alt">Check again</button>
+<p id="jerr" role="alert"></p>
+</div>
+<div id="h" hidden>
+<button id="hgo" type="button" class="link">Set it up in this browser anyway</button>
+</div>
 <button id="retry" type="button" hidden>Try again</button>
 <button id="cal" type="button" hidden>Add to Calendar</button>
 <p id="calnote" hidden>Calendar opens with your trip: tap Add All. Then go back to Trip Kit.</p>
@@ -92,12 +107,15 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
 <script>/* The lock screen. This file is published in the clear, so it names no person, place or date. */
 (function () {
   'use strict';
-  var BIN = 'kit-8aa0d7c3c593.bin', BUILD = '8aa0d7c3c593', CACHE = 'tripkit-v1', KEY = 'tripkit.code', ITER = 200000;
+  var BIN = 'kit-7cd33c259f0d.bin', BUILD = '7cd33c259f0d', CACHE = 'tripkit-v1', KEY = 'tripkit.code', ITER = 200000;
   var VKEY = 'tripkit.vault', TKEY = 'tripkit.tries', DKEY = 'tripkit.do', PWITER = 600000, PWMIN = 8;
+  /* 'open': the kit file opens with the trip code, and a phone's lock is its own affair. 'sealed': the kit file opens only with the
+     group's key, which a phone holds as a copy encrypted to its own key. The code opens nothing then, and a new phone has to be let in. */
+  var MODE = 'open', STORE = null, SEALED = MODE === 'sealed';
   function $(id) { return document.getElementById(id); }
   var msg = $('msg'), form = $('f'), input = $('code'), err = $('err'), bar = $('bar'), fill = $('fill'), retry = $('retry');
   var fu = $('u'), upw = $('upw'), uerr = $('uerr'), ubio = $('ubio'), ugo = $('ugo'), fs = $('s'), s1 = $('s1'), s2 = $('s2'), serr = $('serr'), sskip = $('sskip');
-  var pb = $('b'), byes = $('byes'), bno = $('bno'), pg = $('g');
+  var pb = $('b'), byes = $('byes'), bno = $('bno'), pg = $('g'), pj = $('j'), jname = $('jname'), jerr = $('jerr'), jtext = $('jtext'), ph = $('h');
   var UA = navigator.userAgent, iOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   /* what this kind of device calls unlocking with a face or a finger */
   var BIO = /iPhone|iPod/.test(UA) ? 'Face ID' : (iOS || /Macintosh/.test(UA)) ? 'Touch ID or Face ID' : /Android/i.test(UA) ? 'fingerprint or face unlock' : /Windows/.test(UA) ? 'Windows Hello' : 'your screen lock';
@@ -110,10 +128,10 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
   function pretty(c) { return c.replace(/(.{5})(?=.)/g, '$1-'); }
   function stored(v) { try { if (v === undefined) return localStorage.getItem(KEY); localStorage.setItem(KEY, v); } catch (e) {} return null; }
   function show(t) { msg.textContent = t; }
-  var PANELS = [form, fu, fs, pb, pg];
+  var PANELS = [form, fu, fs, pb, pg, pj, ph];
   function only(el) { PANELS.forEach(function (x) { x.hidden = x !== el; }); retry.hidden = true; bar.hidden = true; }
   function idle() { return PANELS.every(function (x) { return x.hidden; }); }
-  function ask(e) { show('Enter the trip code to open this kit.'); only(form); err.textContent = e || ''; }
+  function ask(e) { if (SEALED) return openSealed(); show('Enter the trip code to open this kit.'); only(form); err.textContent = e || ''; }
   function fail(t) { show(t); only(null); retry.hidden = false; }
   function isKit(k) { return /kit-[0-9a-f]+\.bin$/.test(k.url); }
 
@@ -249,6 +267,132 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
     try { if (c && window.PublicKeyCredential && PublicKeyCredential.signalUnknownCredential) PublicKeyCredential.signalUnknownCredential({ rpId: location.hostname, credentialId: c }).then(null, function () {}); } catch (e) {}
   }
 
+  /* ---------- the sealed kit ----------
+     The group's key reaches a phone only as a slot: the key encrypted to this phone's public key. The slot is looked for in three
+     places, in order: what this phone kept, the list published with this build of the kit, and the group's store (where a phone that
+     was let in after the build finds it). A slot is useless to anyone without the private half that never leaves the phone. */
+  function store() {
+    if (STORE) return STORE;
+    var o = location.hostname.split('.')[0], r = location.pathname.split('/')[1];
+    if (!/\.github\.io$/.test(location.hostname) || !o || !r) return null;
+    return { api: 'https://api.github.com', raw: 'https://raw.githubusercontent.com', repo: o + '/' + r, branch: 'shared' };
+  }
+  function unslot(b64s) {
+    var b = un64(b64s), pub = un64(V.pub);
+    if (b.length !== 129 || b[0] !== 84 || b[1] !== 71 || b[2] !== 49 || b[3] !== 0) return Promise.reject(new Error('slot'));
+    var eph = b.slice(4, 69), iv = b.slice(69, 81), ct = b.slice(81), j = U.jwk;
+    return Promise.all([
+      crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: j.x, y: j.y, d: j.d, ext: true }, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']),
+      crypto.subtle.importKey('raw', eph, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+    ]).then(function (k) { return crypto.subtle.deriveBits({ name: 'ECDH', public: k[1] }, k[0], 256); })
+      .then(function (z) { var salt = new Uint8Array(130); salt.set(eph, 0); salt.set(pub, 65); return hk(new Uint8Array(z), salt, 'tripkit slot v1'); })
+      .then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv, additionalData: utf8(V.id) }, k, ct); })
+      .then(function (g) { g = new Uint8Array(g); if (g.length !== 32) throw new Error('slot'); return g; });
+  }
+  function fetchSlot() {
+    var bytes = function (r) { return r.arrayBuffer().then(function (b) { return b64(new Uint8Array(b)); }); };
+    return fetch('keys-' + BUILD + '.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { return j && typeof j[V.id] === 'string' ? j[V.id] : null; }, function () { return null; })
+      .then(function (hit) {
+        var st = store(); if (hit || !st) return hit;
+        return fetch(st.api + '/repos/' + st.repo + '/contents/k/' + V.id + '.bin?ref=' + encodeURIComponent(st.branch), { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' })
+          .then(function (r) { if (r.ok) return bytes(r); if (r.status === 404) return null; throw new Error('http'); })
+          .then(null, function () {                       /* refused or unreachable: the plain file address is slower to update but has no hourly limit */
+            if (!st.raw) return null;
+            return fetch(st.raw + '/' + st.repo + '/' + st.branch + '/k/' + V.id + '.bin', { cache: 'no-store' }).then(function (r) { return r.ok ? bytes(r) : null; }, function () { return null; });
+          });
+      });
+  }
+  function groupKey(fresh) {                             /* resolves with the 32 bytes, or null when this phone has not been let in */
+    var kept = !fresh && V.slot ? unslot(V.slot).then(null, function () { return null; }) : Promise.resolve(null);
+    return kept.then(function (g) {
+      if (g) return g;
+      return fetchSlot().then(function (s) {
+        if (!s) return null;
+        return unslot(s).then(function (g) { V.slot = s; try { vaultSave(V); } catch (e) {} return g; }, function () { return null; });
+      });
+    });
+  }
+  function decrypt2(g, buf) {
+    var u = new Uint8Array(buf);
+    if (u.length < 64 || u[0] !== 84 || u[1] !== 75 || u[2] !== 50 || u[3] !== 0) return Promise.reject(new Error('file'));
+    return hk(g, u.slice(4, 20), 'tripkit kit v2').then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(20, 32) }, k, u.slice(32)); });
+  }
+  function shareKey(g) {
+    return crypto.subtle.importKey('raw', g, 'HKDF', false, ['deriveBits'])
+      .then(function (k) { return crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8('tripkit share v2') }, k, 512); })
+      .then(function (b) { return new Uint8Array(b); });
+  }
+  var pollT = null, polls = 0;
+  function openSealed() {
+    only(null); show('Opening\u2026'); clearTimeout(pollT);
+    (function go(fresh) {
+      groupKey(fresh).then(function (g) {
+        if (!g) return waiting();
+        getBin().then(function (info) {
+          bar.hidden = true; show('Unlocking\u2026');
+          decrypt2(g, info.buf).then(function (plain) { return shareKey(g).then(function (sk) { run('', info, plain, g, sk); }); }, function (e) {
+            if (e && e.message === 'file') { if (info.cache) info.cache.delete(BIN); pending = null; fail('The saved copy is damaged. Connect to the internet and try again.'); }
+            else if (!fresh) go(true);                     /* the kit has been sealed again with a new key: fetch this phone's new copy of it */
+            else fail('This phone\u2019s key did not open the kit. Connect to the internet and try again.');
+          });
+        }, function () { fail('This phone has not saved the kit yet. Connect to the internet and try again.'); });
+      }, function () { fail('This phone could not check its key. Try again.'); });
+    })(false);
+  }
+  /* a phone with a lock that has not been let in: it shows what to send, and keeps looking for its slot */
+  function checkNumber() {
+    return crypto.subtle.digest('SHA-256', un64(V.pub)).then(function (h) {
+      var b = new Uint8Array(h), n = ((b[0] * 16777216) + (b[1] << 16) + (b[2] << 8) + b[3]) % 1000000, s = ('000000' + n).slice(-6);
+      return s.slice(0, 3) + ' ' + s.slice(3);
+    });
+  }
+  function request() {
+    var name = utf8(String(V.name || '').slice(0, 24)), pub = un64(V.pub), p = new Uint8Array(1 + pub.length + name.length);
+    p[0] = 1; p.set(pub, 1); p.set(name, 1 + pub.length);
+    return 'Please let my phone into the Trip Kit. Open Kit, then Security, then Let a phone in, and paste this whole message.\n\nTK-JOIN:' + b64u(p);
+  }
+  function waiting() {
+    show('This phone is not in the group yet. Send your request to someone who is. They open Kit, Security, Let a phone in, and paste it.');
+    only(pj); jname.value = V.name || ''; jerr.textContent = ''; jtext.hidden = true;
+    checkNumber().then(function (n) { $('jnum').textContent = 'Your check number is ' + n + '. They will ask you for it.'; }, function () {});
+    polls = 0; poll();
+  }
+  function poll() {
+    clearTimeout(pollT);
+    pollT = setTimeout(function () {
+      if (pj.hidden) return;
+      if (document.hidden || navigator.onLine === false) return poll();
+      polls += 1;
+      groupKey(true).then(function (g) { if (pj.hidden) return; if (g) openSealed(); else if (polls < 15) poll(); else jerr.textContent = 'Not let in yet. Tap Check again once they have done it.'; },
+        function () { if (polls < 15) poll(); });
+    }, 20000);
+  }
+  $('jsend').addEventListener('click', function () {
+    var n = jname.value.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+    if (!n) { jerr.textContent = 'Type your first name, so they know who is asking.'; return; }
+    V.name = n.slice(0, 24); try { vaultSave(V); } catch (e) {}
+    var text = request(); jtext.value = text; jtext.hidden = false; jerr.textContent = '';
+    var copied = function () { jerr.textContent = 'Copied. Paste it into a message to someone on the trip.'; }, manual = function () { jerr.textContent = 'Copy the text in the box and send it to someone on the trip.'; };
+    if (navigator.share) navigator.share({ text: text }).then(null, function () { manual(); });
+    else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(copied, manual);
+    else manual();
+  });
+  $('jcheck').addEventListener('click', function () {
+    jerr.textContent = 'Checking\u2026'; clearTimeout(pollT);
+    groupKey(true).then(function (g) { if (g) openSealed(); else { jerr.textContent = 'Not let in yet.'; polls = 0; poll(); } }, function () { jerr.textContent = 'Could not check just now. Try again.'; });
+  });
+  var hskip = 0;
+  function newcomer() {                                  /* a phone with no lock meets a sealed kit */
+    var alone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    if (iOS && !alone && !hskip) {
+      show('On an iPhone, put the kit on your Home Screen first: tap the Share button, then Add to Home Screen, and open it from the new icon. The icon keeps its own copy, so set it up there.');
+      only(ph); return;
+    }
+    choose(false);
+  }
+  $('hgo').addEventListener('click', function () { hskip = 1; newcomer(); });
+
   /* wrong guesses slow down: five are free, then the wait doubles from half a minute up to a quarter of an hour */
   function tries(set) {
     try { if (set === undefined) { var t = JSON.parse(localStorage.getItem(TKEY) || 'null'); return t && t.n > 0 ? t : { n: 0, at: 0 }; } localStorage.setItem(TKEY, JSON.stringify(set)); } catch (e) {}
@@ -274,7 +418,7 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
     if (d === 'bio') return V.bio ? bioOff() : bioOn();
     openKit();
   }
-  function openKit() { if (code) attempt(code); else ask(''); }
+  function openKit() { if (SEALED) return V ? openSealed() : newcomer(); if (code) attempt(code); else ask(''); }
   function tryBio(auto) {
     if (bioBusy || done || !V || !V.bio) return;
     if (!auto) uerr.textContent = '';
@@ -284,8 +428,10 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
       function () { bioBusy = null; if (!done && !auto && !fu.hidden) uerr.textContent = BIO + ' did not open it. Try again, or type your password.'; });
   }
   function choose(changing) {
-    show(changing ? 'Choose a new password for this phone.' : 'Choose a password for this phone. The kit will ask for it before it opens.');
+    show(changing ? 'Choose a new password for this phone.' : SEALED ? 'This kit is sealed. Choose a password for this phone. After that, someone on the trip lets it in.'
+      : 'Choose a password for this phone. The kit will ask for it before it opens.');
     only(fs); s1.value = s2.value = ''; serr.textContent = ''; sskip.textContent = changing ? 'Keep the one I have' : 'Not now'; fs.setAttribute('data-c', changing ? '1' : '');
+    sskip.hidden = SEALED && !changing;
   }
   function bioAsk() {
     show('Open the kit with ' + BIO + ' next time? Your phone will ask to save a passkey: that is what lets ' + BIO + ' open it.');
@@ -318,7 +464,8 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
   });
   ubio.addEventListener('click', function () { tryBio(false); });
   $('uforgot').addEventListener('click', function () {
-    show('A forgotten password cannot be recovered. Starting over makes this phone forget it: the kit opens with the trip code again, and you choose a new password. Anything this phone added and has not yet shared is lost.');
+    show(SEALED ? 'A forgotten password cannot be recovered. Starting over makes this phone forget it. You choose a new password, and someone on the trip has to let this phone in again. Anything this phone added and has not yet shared is lost.'
+      : 'A forgotten password cannot be recovered. Starting over makes this phone forget it: the kit opens with the trip code again, and you choose a new password. Anything this phone added and has not yet shared is lost.');
     only(pg);
   });
   $('gyes').addEventListener('click', function () {
@@ -347,8 +494,8 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
   byes.addEventListener('click', function () { bioOn(); });
   bno.addEventListener('click', function () { openKit(); });
 
-  function run(code, info, plain) {
-    stored(code);
+  function run(code, info, plain, g, sk) {
+    if (code) stored(code);
     var keep = Promise.resolve(!!info.cache);
     if (info.cache && !info.cached) {
       keep = info.cache.put(BIN, new Response(info.buf, { headers: { 'content-type': 'application/octet-stream' } }))
@@ -357,8 +504,8 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
         .then(function () { return true; }, function () { return false; });
     }
     keep.then(function (saved) {
-      window.TRIPKIT = { code: pretty(code), build: BUILD, saved: saved, fresh: !info.cached, old: !!info.old,
-        lock: { v: 1, has: !!V, id: V ? V.id : '', pub: V ? V.pub : '', bio: !!(V && V.bio), can: bioOk, name: BIO, key: V && U ? U.key : null, note: note } };
+      window.TRIPKIT = { code: pretty(code), build: BUILD, saved: saved, fresh: !info.cached, old: !!info.old, sealed: SEALED, sk: sk || null,
+        lock: { v: 1, has: !!V, id: V ? V.id : '', pub: V ? V.pub : '', bio: !!(V && V.bio), can: bioOk, name: BIO, key: V && U ? U.key : null, note: note, g: g || null } };
       var html = new TextDecoder().decode(plain);
       document.open(); document.write(html); document.close();
     });
@@ -411,11 +558,12 @@ button.link{margin-top:4px;padding:11px 16px;background:none;color:#BCC8DE;font-
     if (window.caches) caches.open(CACHE).then(function (k) { return k['delete']('Trip.ics'); }).catch(function () {});
     if (h.indexOf('go-') !== 0 && h.indexOf('cal=') !== 0) { try { c = norm(decodeURIComponent(h)); } catch (e) {} }      /* #go-… is where a notification leads, not a code */
     if (c.length < 20) c = norm(stored());
-    code = c.length >= 20 ? c : '';
+    code = c.length >= 20 && !SEALED ? c : '';
+    if (SEALED) { try { localStorage.removeItem(KEY); } catch (e) {} }      /* the code opens nothing now: stop keeping it */
     var d = take(DKEY); if (d !== null) doing = d;       /* what the kit asked for just before it reloaded: set a password, change it, lock */
     V = vault(); if (!V) U = null;
     getBin().catch(function () {});                 /* start saving straight away, even while something is being typed */
-    if (!V) { d = doing; doing = ''; if (d === 'setup') choose(false); else openKit(); return; }
+    if (!V) { d = doing; doing = ''; if (d === 'setup' && !SEALED) choose(false); else openKit(); return; }
     if (U) { openKit(); return; }                        /* already unlocked in this visit: a second try at fetching the kit */
     if (doing === 'setup') doing = 'password';
     done = 0; locked('');
